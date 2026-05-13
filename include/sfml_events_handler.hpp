@@ -1,13 +1,13 @@
 #pragma once
 
+#include "types_core.hpp"
 #include <SFML/Graphics.hpp>
 #include <stdexec/execution.hpp>
-
-#include "types_core.hpp"
 
 class SfmlEventHandler {
 public:
     using sender_concept = stdexec::sender_t;
+    static constexpr int32_t ZOOM_INTERVAL_MS = 100;
 
     template <typename Receiver>
     struct OperationState {
@@ -15,8 +15,6 @@ public:
         sf::RenderWindow &window_;
         RenderSettings render_settings_;
         AppState &state_;
-
-        static constexpr float ZOOM_INTERVAL_MS = 100.0f;
 
         template <typename R>
         explicit OperationState(R &&r, sf::RenderWindow &window, RenderSettings render_settings, AppState &state)
