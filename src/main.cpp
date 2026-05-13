@@ -1,4 +1,5 @@
 #include <chrono>
+#include <exec/repeat_until.hpp>
 #include <memory>
 #include <print>
 #include <thread>
@@ -7,7 +8,6 @@
 #include <SFML/Graphics.hpp>
 
 #include <exec/any_sender_of.hpp>
-#include <exec/repeat_effect_until.hpp>
 #include <exec/static_thread_pool.hpp>
 #include <stdexec/execution.hpp>
 
@@ -52,18 +52,38 @@ public:
         auto sfml_sched = sfml_thread_.get_scheduler();
 
         auto initialize =
-            ex::on(sfml_sched,
-                   ex::just() | ex::then([this]() {
-                       state_ = std::make_unique<SfmlState>(  //
-                           RenderSettings{.width = 800, .height = 600, .max_iterations = 100, .escape_radius = 2.0});
-                   }));
+            ex::on(sfml_sched, ex::just() | ex::then([this]() {
+                                   state_ = std::make_unique<SfmlState>(RenderSettings{
+                                       .width = 800, .height = 600, .max_iterations = 100, .escape_radius = 2.0});
+                               }));
         ex::sync_wait(std::move(initialize));
 
-        auto process_frame = ex::just(); // Ваш код здесь
+        auto process_frame =
+            ex::just() | ex::continues_on(sfml_sched) | ex::let_value([this, &compute_sched, &sfml_sched]() {
+                return SfmlEventHandler(state_->window, state_->render_settings, state_->app_state) |
+                       ex::let_value([this, &compute_sched, &sfml_sched]() {
+                           if (state_->app_state.need_rerender) {
+                               return ex::just(&state_->fb) | ex::continues_on(compute_sched) |
+                                      mandelbrot::MakeComputeSender(state_->render_settings,
+                                                                    state_->app_state.viewport) |
+                                      ex::continues_on(sfml_sched) | render::MakeSfmlDisplaySender(*state_);
+                           } else {
+                               return ex::just((FrameBuffer *)nullptr) | ex::continues_on(compute_sched) |
+                                      mandelbrot::MakeComputeSender(state_->render_settings,
+                                                                    state_->app_state.viewport) |
+                                      ex::continues_on(sfml_sched) | render::MakeSfmlDisplaySender(*state_);
+                           }
+                       }) |
+                       ex::then([this]() { WaitForFPS(state_->frame_clock, WaitForFPS::TARGET_FPS)(); });
+            });
 
         auto repeated_pipeline = std::move(process_frame) | ex::then([this] { return state_->app_state.should_exit; }) |
-                                 exec::repeat_effect_until();
+                                 exec::repeat_until();
+
         ex::sync_wait(std::move(repeated_pipeline));
+
+        auto deinitialize = ex::on(sfml_sched, ex::just() | ex::then([this]() { state_.reset(); }));
+        ex::sync_wait(std::move(deinitialize));
     }
 
 private:

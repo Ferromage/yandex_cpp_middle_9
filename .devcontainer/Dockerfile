@@ -8,6 +8,8 @@ RUN apt update
 RUN apt install -y python3-minimal python3-pip pipx git less vim sudo cmake make g++-15 clang-format clangd-20
 
 # Install additional tools and libraries
+RUN apt install -y libgtest-dev
+RUN apt update
 RUN apt install -y libsfml-dev
 
 # Cleanup
